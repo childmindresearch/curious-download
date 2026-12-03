@@ -72,7 +72,7 @@ curious-download --no-input \
 | `--participant`, `-p` | Participant secret ID (repeatable). Matches the participant the answers are **about** (target subject), as in the admin panel's per-participant export |
 | `--from`, `--to` | Dates (`YYYY-MM-DD`) or datetimes in **your local time**; converted to UTC and compared with the time the server received each answer |
 | `--activity`, `-a` / `--flow` | Activity or flow name or ID (repeatable) |
-| `--media` | Also download the media files of the selected answers (photos, video, audio, drawings, Unity task files) |
+| `--media` | Also download the media files of the selected answers (photos, video, audio, drawings with their point CSVs, Unity task files) |
 | `--journey` | Also write `activity_user_journey.csv`, the participant journey: every next, back, undo, skip, answer, and done action with its time |
 | `--mfa-code` | Two-factor code for scripted runs |
 | `--page-size` | Answers per request (default 500, max 10000) |
@@ -99,12 +99,30 @@ With `--media`, the folder also contains:
   `<target secret ID>-<submission ID>-<item name>.<extension>`, which is also what the
   `item_response` cell shows. Characters that aren't allowed in file names (such as `/` in a
   secret ID) become `_`.
+- **`drawing/`**: one CSV per drawing answer with every point of the drawing, the same file the
+  admin panel puts in its `drawing-responses-….zip`. It has the same name as the drawing's SVG,
+  with `.csv` instead. The columns are:
+  - `line_number`: the stroke, counting from 0.
+  - `x`, `y`: the position in percent of the canvas width, with y measured from the bottom.
+    Drawings from mobile app 1.0.4 to 1.0.7 already stored percent and are only flipped, as in
+    the admin export.
+  - `UTC_Timestamp`: the point's time in seconds since 1970, from the phone's clock.
+  - `seconds`: the time since the first point.
+  - `epoch_time_in_seconds_start`: the start time, on the first row only.
+
+  These are built from the strokes stored in the answer, so they need no download. Like the
+  admin's zip entries, they have no BOM.
 - **`unity/<submission ID>/`**: Unity task files.
 - **`media_files.csv`**: every media file with its submission, participant, item, saved path,
-  and status. The status is `downloaded`; `saved_from_answer` (a drawing that was never uploaded,
-  saved from the SVG stored in the answer); or `failed`, with the reason, for example a file the
-  phone never uploaded or one the server refused to share. The admin panel skips such files
-  silently; here they are listed. The file is written even when there are no media files.
+  and status. The status is one of:
+  - `downloaded`;
+  - `saved_from_answer`: written from data stored in the answer itself, which covers drawing
+    point CSVs and the SVG of a drawing that was never uploaded;
+  - `failed`, with the reason, for example a file the phone never uploaded or one the server
+    refused to share.
+
+  The admin panel skips failed files silently; here they are listed. The file is written even
+  when there are no media files.
 
 With `--journey` (the app's "participant journey" checkbox), the folder also contains:
 
@@ -649,7 +667,7 @@ applet:
 
 These are produced by the admin export but not by this tool yet:
 
-- The per-task CSVs for drawing, AB Trails, stability tracker, and flanker.
+- The per-task CSVs for AB Trails, stability tracker, and flanker. (Drawing CSVs come with `--media`.)
 - EHR data.
 
 Also, `--activity` only matches activities in the current applet version. Answers to deleted

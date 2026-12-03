@@ -20,12 +20,13 @@ from typing import Any
 import httpx
 
 from .client import ApiError, CuriousClient
-from .csvout import write_csv
-from .jscompat import coalesce, get, truthy
+from .csvout import csv_field, write_csv
+from .jscompat import coalesce, get, to_number, to_string, truthy
 from .report import MEDIA_TYPES, file_extension, media_file_name, unity_media_urls
 
 MEDIA_FOLDER = "media"
 UNITY_FOLDER = "unity"
+DRAWING_FOLDER = "drawing"
 PRESIGN_BATCH_SIZE = 50
 DOWNLOAD_WORKERS = 4
 
@@ -112,8 +113,76 @@ def _media_file(record: dict, folder: str, name: str, url: str | None, inline: s
     )
 
 
+# -- drawing point CSVs (exportData/getDrawingLines.ts, getItemsData.ts getDrawingItemsData) ----------
+
+DRAWING_COLUMNS = ["line_number", "x", "y", "UTC_Timestamp", "seconds", "epoch_time_in_seconds_start"]
+
+
+def should_scale_coords(client: Any) -> bool:
+    """checkIfShouldScaleCoords: mindlogger-mobile 1.0.4 to 1.0.7 already sent coordinates in percent."""
+    app_version = coalesce(get(client, "appVersion"), "")
+    app_id = coalesce(get(client, "appId"), "")
+    if not truthy(app_version) or app_id != "mindlogger-mobile" or not isinstance(app_version, str):
+        return False
+    major, minor, patch = ([*app_version.split("."), "", ""])[:3]
+    if not major or not minor or not patch:
+        return False
+    return to_number(major) == 1 and to_number(minor) == 0 and 4 <= to_number(patch) <= 7
+
+
+def drawing_lines(lines: Any, width: Any, scale_coords: bool = False) -> list[dict[str, str]]:
+    """getDrawingLines: one row per point, x and y in percent of the canvas width, times in seconds."""
+    if not truthy(width):
+        return []
+    width = to_number(width)
+    rows = []
+    start_time: Any = 0
+    first_point = True
+    for line_number, line in enumerate(lines if isinstance(lines, list) else []):
+        points = get(line, "points")
+        for point in points if isinstance(points, list) else []:
+            time = get(point, "time")
+            if not truthy(start_time):
+                start_time = time
+            x, y = get(point, "x"), get(point, "y")
+            x_coordinate = x if scale_coords else (to_number(x) / width) * 100
+            y_coordinate = 100 - to_number(y) if scale_coords else 100 - (to_number(y) / width) * 100
+            rows.append(
+                {
+                    "line_number": str(line_number),
+                    "x": to_string(x_coordinate),
+                    "y": to_string(y_coordinate),
+                    "UTC_Timestamp": to_string(to_number(time) / 1000),
+                    "seconds": to_string((to_number(time) - to_number(start_time)) / 1000),
+                    "epoch_time_in_seconds_start": to_string(to_number(start_time) / 1000) if first_point else "",
+                }
+            )
+            first_point = False
+    return rows
+
+
+def drawing_csv(rows: list[dict[str, str]]) -> str:
+    """The admin's convertJsonToCsv (SheetJS sheet_to_csv): no BOM, LF, and no formula escaping."""
+    if not rows:
+        return ""
+    lines = [",".join(csv_field(column) for column in DRAWING_COLUMNS)]
+    lines += [",".join(csv_field(row[column]) for column in DRAWING_COLUMNS) for row in rows]
+    return "\n".join(lines) + "\n"
+
+
+def drawing_points(record: dict) -> list[dict[str, str]] | None:
+    """The point rows of a drawing answer, or None when the answer isn't a drawing with data."""
+    if record["activityItem"].get("responseType") != "drawing" or not truthy(record["answer"]):
+        return None
+    value = get(record["answer"], "value")
+    if not isinstance(value, dict):
+        return None
+    width = value.get("width") if truthy(value.get("width")) else 100
+    return drawing_lines(value.get("lines"), width, should_scale_coords(record.get("client")))
+
+
 def collect_media(records: list[dict]) -> list[MediaFile]:
-    """getMediaData + getUnityData for one submission (records after with_public_urls)."""
+    """getMediaData + getUnityData + getDrawingItemsData for one submission (records after with_public_urls)."""
     files = []
     for record in records:
         answer = record["answer"]
@@ -131,6 +200,11 @@ def collect_media(records: list[dict]) -> list[MediaFile]:
                         uri if truthy(uri) else None,
                         svg if isinstance(svg, str) else None,
                     )
+                )
+                # The drawing's points with line numbers and times, as in the admin's drawing zip.
+                points = drawing_points(record)
+                files.append(
+                    _media_file(record, DRAWING_FOLDER, media_file_name(record, "csv"), None, drawing_csv(points or []))
                 )
             continue
         url = media_url(answer)
@@ -203,7 +277,7 @@ def download_media(
     def save_inline_or_fail(index: int, file: MediaFile, path: Path, error: str) -> None:
         if file.inline is not None:
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(file.inline, encoding="utf-8")
+            path.write_bytes(file.inline.encode("utf-8"))  # bytes: keep LF line endings on Windows too
             finish(index, file, path, STATUS_FROM_ANSWER)
         else:
             finish(index, file, path, STATUS_FAILED, error)

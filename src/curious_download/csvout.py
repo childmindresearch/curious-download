@@ -27,7 +27,7 @@ def sanitize_value(value: Any) -> str:
     return "\n".join(f"'{line}" if _DANGEROUS_START.match(line) else line for line in _NEWLINES.split(text))
 
 
-def _csv_field(text: str) -> str:
+def csv_field(text: str) -> str:
     """SheetJS sheet_to_csv quoting."""
     if "," in text or "\n" in text or '"' in text:
         return '"' + text.replace('"', '""') + '"'
@@ -57,7 +57,7 @@ def write_csv(path: Path, rows: list[dict], base_columns: list[str]) -> list[str
     """Write rows as UTF-8 CSV with a BOM and LF line endings. Returns the header used."""
     header = header_for(rows, base_columns)
     with path.open("w", encoding="utf-8-sig", newline="") as fh:
-        fh.write(",".join(_csv_field(column) for column in header) + "\n")
+        fh.write(",".join(csv_field(column) for column in header) + "\n")
         for row in rows:
-            fh.write(",".join(_csv_field(sanitize_value(row.get(column))) for column in header) + "\n")
+            fh.write(",".join(csv_field(sanitize_value(row.get(column))) for column in header) + "\n")
     return header

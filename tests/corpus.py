@@ -75,6 +75,29 @@ ALL_TYPES_ITEMS = [
     item("secret", "text", None, hidden=True),
 ]
 
+# Drawing strokes as the app records them: points in canvas pixels, times in ms since 1970.
+DRAWING_LINES = [
+    {
+        "startTime": 1749138592100,
+        "points": [{"time": 1749138592100, "x": 10.5, "y": 20.25}, {"time": 1749138592150, "x": 12, "y": 22}],
+    },
+    {"startTime": 1749138593000, "points": [{"time": 1749138593000, "x": 150.75, "y": 299}]},
+]
+# A first point with time 0 (the admin then takes the start time from the next point),
+# a point without x, and a y outside the canvas.
+QUIRKY_DRAWING_LINES = [
+    {
+        "points": [
+            {"time": 0, "x": 5, "y": 5},
+            {"time": 1749138600000, "y": 6},
+            {"time": 1749138600500, "x": 7, "y": 120},
+        ]
+    }
+]
+OLD_APP_DRAWING_LINES = [
+    {"points": [{"time": 1749138592000, "x": 33.3, "y": 66.6}, {"time": 1749138592040, "x": 33.4, "y": 66.5}]}
+]
+
 ALL_TYPES_ANSWERS = [
     {"value": 1, "text": "extra note"},
     {"value": [2, 0]},
@@ -91,7 +114,7 @@ ALL_TYPES_ANSWERS = [
     {"value": "s3://bucket/mindlogger/answer/u/a/1749138592012/clip.quicktime"},
     {"value": "s3://bucket/mindlogger/answer/u/a/1749138592012/voice.m4a"},
     {"value": True},
-    {"value": {"svgString": "<svg/>", "width": 300, "uri": "s3://b/x.svg", "lines": []}},
+    {"value": {"svgString": "<svg/>", "width": 300, "uri": "s3://b/x.svg", "lines": DRAWING_LINES}},
     {"value": ["Yes", None, "Yes"]},
     {"value": [["A", "B"], None, ["B"]]},
     {"value": [7]},
@@ -300,7 +323,7 @@ def submissions() -> list[dict]:
                 selfie={"value": ["s3://bucket/mindlogger/answer/u/a/1/list-photo.png"]},
                 clip={"value": {"uri": "s3://bucket/mindlogger/answer/u/a/1/movie.mp4", "type": "video/mp4"}},
                 voice={"value": "https://legacy.example/voice.mp3?token=1", "text": "noisy"},
-                sketch={"value": {"svgString": "<svg>m1</svg>", "width": 100, "lines": []}},
+                sketch={"value": {"svgString": "<svg>m1</svg>", "width": 0, "lines": QUIRKY_DRAWING_LINES}},
                 game={"value": "s3://bucket/unity/single.json"},
             ),
         ),
@@ -312,6 +335,13 @@ def submissions() -> list[dict]:
                 clip={"value": ""},
                 sketch={"value": {"svgString": "<svg/>", "width": 100, "uri": "s3://b/m2.svg", "lines": []}},
                 game={"value": ["s3://bucket/unity/", 5, "s3://bucket/unity/b.json?sig=1"]},
+            ),
+        ),
+        (
+            answer_record("d1", client={"appId": "mindlogger-mobile", "appVersion": "1.0.5", "width": 390}),
+            full,
+            media_answers(
+                sketch={"value": {"svgString": "<svg>d1</svg>", "width": 390, "lines": OLD_APP_DRAWING_LINES}}
             ),
         ),
     ]

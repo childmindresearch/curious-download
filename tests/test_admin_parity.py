@@ -18,7 +18,7 @@ import pytest
 from curious_download.csvout import sanitize_value
 from curious_download.export import prepare_records, rows_for_submission
 from curious_download.journey import JOURNEY_COLUMNS, journey_rows
-from curious_download.media import MEDIA_FOLDER, UNITY_FOLDER, collect_media
+from curious_download.media import DRAWING_FOLDER, MEDIA_FOLDER, UNITY_FOLDER, collect_media, drawing_csv
 
 from .corpus import submissions
 
@@ -110,3 +110,19 @@ def test_corpus_exercises_every_response_type():
         "requestHealthRecordData", "message",
     }  # fmt: skip
     assert expected <= seen
+
+
+def test_drawing_csvs_match_admin_export():
+    """getDrawingItemsData: one point CSV per drawing answer, named like the admin's drawing zip entries."""
+    cases = submissions()
+    expected = _admin_output(cases, False)
+    points = 0
+    for case, admin in zip(cases, expected, strict=True):
+        label = case["answer"]["id"]
+        records = prepare_records(case["answer"], case["activity"], case["answersDecrypted"])
+        mine = [file for file in collect_media(records) if file.folder == DRAWING_FOLDER]
+        assert [file.name for file in mine] == [entry["name"] for entry in admin["drawing"]], f"{label}: names"
+        for file, entry in zip(mine, admin["drawing"], strict=True):
+            assert file.inline == drawing_csv(entry["rows"]), f"{label}: {file.name}"
+        points += sum(len(entry["rows"]) for entry in admin["drawing"])
+    assert points >= 8, "the corpus should exercise drawing strokes"

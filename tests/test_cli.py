@@ -173,13 +173,27 @@ def test_media_download(run):
     for name in cells["game"].split(", "):
         assert (export_dir / "unity" / name).is_file()
 
+    # The drawing's points, with line numbers and times, as in the admin's drawing zip.
+    drawing_csv = export_dir / "drawing" / cells["sketch"].removesuffix(".svg")
+    drawing_csv = drawing_csv.with_name(drawing_csv.name + ".csv")
+    header, points = _read_drawing_csv(drawing_csv)
+    assert header == ["line_number", "x", "y", "UTC_Timestamp", "seconds", "epoch_time_in_seconds_start"]
+    assert [p["line_number"] for p in points] == ["0", "0", "1"]
+
     _, manifest = _read_csv(export_dir / "media_files.csv")
-    assert len(manifest) == 6
-    assert {m["status"] for m in manifest} == {"downloaded"}
+    assert len(manifest) == 7
+    assert sorted(m["status"] for m in manifest) == ["downloaded"] * 6 + ["saved_from_answer"]
     assert all("authorization" not in r.headers for r in server.storage_requests)
 
     info = json.loads((export_dir / "export_info.json").read_text())
-    assert info["media"] == {"requested": True, "files": 6, "downloaded": 6, "saved_from_answer": 0, "failed": 0}
+    assert info["media"] == {"requested": True, "files": 7, "downloaded": 6, "saved_from_answer": 1, "failed": 0}
+
+
+def _read_drawing_csv(path: Path) -> tuple[list[str], list[dict]]:
+    raw = path.read_bytes()
+    assert not raw.startswith(b"\xef\xbb\xbf"), "drawing CSVs, like the admin's zip entries, have no BOM"
+    reader = csv.DictReader(io.StringIO(raw.decode("utf-8")))
+    return list(reader.fieldnames or []), list(reader)
 
 
 def test_media_requested_but_none_found(run):

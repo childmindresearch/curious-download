@@ -106,6 +106,11 @@ def test_downloads_every_kind_of_media(make_client, tmp_path):
         "media/P_002-m1-voice.mp3": STATUS_FAILED,  # storage answered 404
         "media/P_002-m1-sketch.svg": STATUS_FROM_ANSWER,
         "media/P_002-m1-game.json": STATUS_DOWNLOADED,
+        # Point CSVs, built from the strokes stored in each drawing answer.
+        "drawing/P001-a1-sketch.csv": STATUS_FROM_ANSWER,
+        "drawing/P001-a2-sketch.csv": STATUS_FROM_ANSWER,
+        "drawing/P001-a3-sketch.csv": STATUS_FROM_ANSWER,
+        "drawing/P_002-m1-sketch.csv": STATUS_FROM_ANSWER,
     }
     assert {path: outcome.status for path, outcome in by_path.items()} == expected
 
@@ -184,3 +189,52 @@ def test_manifest_lists_every_file(make_client, tmp_path):
     text = Path(tmp_path / "media_files.csv").read_text(encoding="utf-8-sig")
     assert text.splitlines()[0] == "activity_submission_id,target_secret_id,item_name,item_type,file,status,error"
     assert "media/P001-a2-sketch.svg,saved_from_answer" in text
+
+
+# -- drawing point CSVs ----------------------------------------------------------------------------
+
+
+def test_drawing_lines_match_the_admin_unit_tests():
+    """Expected values from mindlogger-admin's own getDrawingLines.test.ts (tests/fixtures)."""
+    from curious_download.media import drawing_lines
+
+    fixture = json.loads((Path(__file__).parent / "fixtures" / "admin_drawing_lines.json").read_text())
+    assert drawing_lines(fixture["drawingLines"], fixture["width"]) == fixture["regularResult"]
+    assert drawing_lines(fixture["drawingLines"], fixture["width"], True) == fixture["regularResultOldVersions"]
+    assert drawing_lines(fixture["drawingLines"], 0) == []
+
+
+@pytest.mark.parametrize(
+    ("client", "expected"),
+    [
+        ({"appId": "mindlogger-mobile", "appVersion": "1.0.4"}, True),
+        ({"appId": "mindlogger-mobile", "appVersion": "1.0.7"}, True),
+        ({"appId": "mindlogger-mobile", "appVersion": "1.0.8"}, False),
+        ({"appId": "mindlogger-mobile", "appVersion": "1.0"}, False),
+        ({"appId": "mindlogger-web", "appVersion": "1.0.5"}, False),
+        (None, False),
+    ],
+)
+def test_old_mobile_versions_are_not_rescaled(client, expected):
+    from curious_download.media import should_scale_coords
+
+    assert should_scale_coords(client) is expected
+
+
+def test_drawing_csv_is_written_like_the_admin_zip_entries(make_client, tmp_path):
+    from curious_download.media import DRAWING_COLUMNS
+
+    outcomes = download_media(make_client(FakeStorage()), corpus.APPLET_ID, _files(["a1"]), tmp_path)
+    csv_outcome = next(o for o in outcomes if o.path.startswith("drawing/"))
+    assert csv_outcome.path == "drawing/P001-a1-sketch.csv" and csv_outcome.status == STATUS_FROM_ANSWER
+    raw = (tmp_path / csv_outcome.path).read_bytes()
+    assert not raw.startswith(b"\xef\xbb\xbf") and b"\r\n" not in raw and raw.endswith(b"\n")
+    lines = raw.decode().splitlines()
+    assert lines[0] == ",".join(DRAWING_COLUMNS)
+    # Two strokes, three points: x and y in percent of the 300 px canvas, y measured from the bottom.
+    assert lines[1:] == [
+        # Values computed by Node, i.e. JavaScript's own number formatting.
+        "0,3.5000000000000004,93.25,1749138592.1,0,1749138592.1",
+        "0,4,92.66666666666667,1749138592.15,0.05,",
+        "1,50.24999999999999,0.3333333333333286,1749138593,0.9,",
+    ]

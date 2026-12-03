@@ -552,7 +552,10 @@ def download(
     ] = False,
     media: Annotated[
         bool | None,
-        typer.Option("--media/--no-media", help="Also download photos, video, audio, drawings, and Unity task files."),
+        typer.Option(
+            "--media/--no-media",
+            help="Also download photos, video, audio, drawings (SVG and point CSVs), and Unity task files.",
+        ),
     ] = None,
     journey: Annotated[
         bool | None,

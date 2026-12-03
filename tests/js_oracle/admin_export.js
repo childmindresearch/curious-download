@@ -626,6 +626,59 @@ const getMediaData = (mediaData, decryptedAnswers) => {
   }, []);
   return mediaData.concat(...mediaAnswers);
 };
+// --- getDrawingLines.ts + getItemsData.ts getDrawingItemsData ----------------
+// Returns each CSV's rows; the admin then turns them into text with SheetJS sheet_to_csv.
+const checkIfShouldScaleCoords = (client) => {
+  const appVersion = client?.appVersion ?? '';
+  const appId = client?.appId ?? '';
+  if (!appVersion || appId !== 'mindlogger-mobile') return false;
+  const [major, minor, patch] = appVersion.split('.');
+  if (!major || !minor || !patch) return false;
+  const majorNumber = Number(major);
+  const minorNumber = Number(minor);
+  const patchNumber = Number(patch);
+  return majorNumber === 1 && minorNumber === 0 && patchNumber >= 4 && patchNumber <= 7;
+};
+const getDrawingLines = (lines, width, shouldScaleCoords = false) => {
+  if (!width) return [];
+  const result = [];
+  let startTime = 0,
+    firstPoint = true;
+  for (let i = 0; i < lines.length; i++) {
+    for (const point of lines[i].points) {
+      if (!startTime) {
+        startTime = point.time;
+      }
+      const xCoordinate = shouldScaleCoords ? point.x : (point.x / width) * 100;
+      const yCoordinate = shouldScaleCoords ? 100 - point.y : 100 - (point.y / width) * 100;
+      result.push({
+        line_number: i.toString(),
+        x: xCoordinate.toString(),
+        y: yCoordinate.toString(),
+        UTC_Timestamp: Number(point.time / 1000).toString(),
+        seconds: Number((point.time - startTime) / 1000).toString(),
+        epoch_time_in_seconds_start: firstPoint ? (startTime / 1000).toString() : '',
+      });
+      firstPoint = false;
+    }
+  }
+  return result;
+};
+const getDrawingItemsData = (decryptedAnswers) => {
+  const data = [];
+  for (const item of decryptedAnswers) {
+    const responseType = item.activityItem?.responseType;
+    if (responseType !== ItemResponseType.Drawing || !item.answer) continue;
+    const drawingValue = item.answer.value;
+    const shouldScaleCoords = checkIfShouldScaleCoords(item.client);
+    data.push({
+      name: getMediaFileName(item, 'csv'),
+      rows: getDrawingLines(drawingValue.lines, drawingValue.width || 100, shouldScaleCoords),
+    });
+  }
+  return data;
+};
+
 const getUnityData = (unityData, decryptedAnswers) => {
   const unityAnswers = decryptedAnswers.reduce((filteredAcc, item) => {
     const responseType = item.activityItem?.responseType;
@@ -916,6 +969,7 @@ const output = input.submissions.map(({ answer, activity, answersDecrypted, even
     rows: getReportData(rawAnswersObject, decrypted).map(sanitizeRow),
     media: getMediaData([], decrypted),
     unity: getUnityData([], decrypted),
+    drawing: getDrawingItemsData(decrypted),
     journey: getActivityJourneyData([], rawAnswersObject, decrypted, decryptedEvents).map(sanitizeRow),
   };
 });
